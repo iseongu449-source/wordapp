@@ -54,6 +54,21 @@ h2{font-size:13px;font-weight:600;color:var(--mut);margin:28px 0 8px}
 .wl b{font-size:16px}.wl span{color:var(--mut);font-size:14px;text-align:right}
 .wl em{font-style:normal;color:var(--bad);font-size:12px;margin-left:6px}
 .search{width:100%;border:0;border-bottom:2px solid var(--ink);background:none;font-size:18px;padding:10px 0;outline:0;margin-bottom:8px}
+/* 시작 설정 */
+.sum{padding:4px 0 12px}.sum .n{font-size:32px;font-weight:800;letter-spacing:-1px;line-height:1.2;margin-bottom:4px}
+.srow{padding:16px 0;border-top:1px solid var(--line)}.sl{font-size:13px;color:var(--mut);margin-bottom:10px}
+.opt{display:flex;flex-wrap:wrap;gap:8px}
+.opt button{padding:8px 14px;border:1px solid var(--line);border-radius:999px;font-size:14px;color:var(--mut)}
+.opt button.on{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
+select{font:inherit;font-weight:600;padding:9px 8px;border:1px solid var(--ink);border-radius:10px;background:none;color:var(--ink)}
+.rng{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--mut)}
+.num{width:84px;border:1px solid var(--ink);border-radius:10px;padding:8px 10px;font:inherit;background:none;color:var(--ink)}
+.ckg{display:grid;grid-template-columns:1fr 1fr;gap:16px 10px}
+.ck{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;position:relative}
+.ck input{position:absolute;opacity:0;width:0;height:0}
+.ck span{width:20px;height:20px;border:2px solid var(--ink);border-radius:5px;flex:none;position:relative}
+.ck input:checked+span{background:var(--ink)}
+.ck input:checked+span::after{content:'';position:absolute;left:5px;top:1px;width:5px;height:10px;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg)}
 /* 설정 */
 .seg{display:flex;gap:6px}.seg button{flex:1;padding:10px 0;border:1px solid var(--line);border-radius:10px;font-size:14px}
 .seg .on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -85,9 +100,16 @@ input.in.ok{border-color:var(--acc);color:var(--acc)}input.in.bad{border-color:v
 const db = JSON.parse(localStorage.getItem('wm') || '{}');
 db.st ??= {}; db.day ??= {}; db.cnt ??= {}; db.set ??= { goal: 30, mode: 'mean' };
 for (const d of db.log || []) db.cnt[d] ??= 1; delete db.log; // 이전 버전 기록 이전
+db.set.q ??= { mode: db.set.mode || 'mean' };
 const save = () => localStorage.setItem('wm', JSON.stringify(db));
+// 시작 설정 옵션(마지막에 고른 값을 기억): 단어 종류·문제 수·순서·풀이 방식
+const QD = { which: 'all', cnt: 'all', n: 15, order: 'shuffle', skip: false, fix: true, auto: true, say: true, hint: true, blanks: true, mode: 'mean' };
+const Q = () => ({ ...QD, ...db.set.q });
 const MEAN = {}, DAY = {}; // MEAN[단어] = [[품사, 뜻], ...]
 for (const d in WORDS) for (const [w, m] of WORDS[d]) { MEAN[w] ??= m; DAY[w] ??= +d; }
+const TOTAL = Object.values(WORDS).reduce((n, v) => n + v.length, 0);
+const learned = w => db.st[w]?.s >= 1; // 익힌 단어 = 마지막 답이 정답(연속 정답 1 이상)
+const learnedCount = () => Object.values(WORDS).reduce((n, v) => n + v.filter(([w]) => learned(w)).length, 0);
 const WRONG_GRAD = 2, FREQ_MIN = 2, FREQ_GRAD = 3, FREQ_MAX = 15;
 // 오답: 틀린 적 있고 연속 2번 맞히기 전. 자주 틀림: 2번 이상 틀렸고 연속 3번 맞히기 전
 const wrongList = () => Object.keys(db.st).filter(w => db.st[w].w > 0 && db.st[w].s < WRONG_GRAD);
@@ -131,12 +153,11 @@ function shell(html, tab) {
   app.querySelectorAll('[data-t]').forEach(b => b.onclick = () => ({ home, days, words })[b.dataset.t]());
   scrollTo(0, 0);
 }
-const startDay = d => start(`Day ${d}`, WORDS[d].map(x => x[0]), 'day', d);
 
 // ---- 홈 ----
 function home() {
   const wl = wrongList().length, fl = finaleList().length, nd = nextDay();
-  const n = db.cnt[ymd(new Date())] || 0, goal = db.set.goal, sk = streak();
+  const n = db.cnt[ymd(new Date())] || 0, goal = db.set.goal, sk = streak(), L = learnedCount();
   // 최근 5주 학습 기록 (일요일 시작)
   const now = new Date(), start0 = new Date(now); start0.setDate(now.getDate() - now.getDay() - 28);
   let heat = '일월화수목금토'.split('').map(c => `<u>${c}</u>`).join('');
@@ -151,6 +172,8 @@ function home() {
     <button class="cta" id="go">시작하기</button></div>
   <div class="goal"><div><b>${n}</b> <span>/ ${goal}문제 오늘 목표</span></div><span>${sk ? sk + '일 연속' : ''}</span></div>
   <div class="track"><i style="width:${Math.min(100, n / goal * 100)}%"></i></div>
+  <div class="goal" style="margin-top:20px"><div><b>${L}</b> <span>/ ${TOTAL} 익힌 단어</span></div></div>
+  <div class="track"><i style="width:${L / TOTAL * 100}%"></i></div>
   <h2>복습</h2>
   <div class="rows">
     <button class="rw" id="bf" ${fl ? '' : 'disabled'}><div>오늘의 마무리<small>오늘 + 예전에 많이 틀린 단어</small></div><span><b>${fl}</b>›</span></button>
@@ -158,7 +181,7 @@ function home() {
   </div>
   <h2>최근 5주</h2><div class="heat">${heat}</div>`, 'home');
   $('#st').onclick = settings;
-  $('#go').onclick = () => startDay(nd);
+  $('#go').onclick = () => setup(nd);
   $('#bf').onclick = () => start('오늘의 마무리', finaleList(), 'final');
   $('#bw').onclick = () => start('오답 노트', wrongList(), 'wrong');
 }
@@ -171,20 +194,79 @@ function days() {
     const b = db.day[d];
     g += `<button class="dc ${b >= 100 ? 'full' : d === nd ? 'cur' : ''}" data-d="${d}">${d}<small>${b != null ? b + '%' : ''}</small></button>`;
   }
-  shell(`<div class="bar"><b>Day</b><span class="mut">${Object.values(db.day).filter(v => v >= 100).length}/50 만점</span></div><div class="days">${g}</div>`, 'days');
-  app.querySelectorAll('.dc').forEach(b => b.onclick = () => dayDetail(+b.dataset.d));
+  shell(`<div class="bar"><b>Day</b><span class="mut">익힌 단어 <b>${learnedCount()}</b> / ${TOTAL}</span></div><div class="days">${g}</div>`, 'days');
+  app.querySelectorAll('.dc').forEach(b => b.onclick = () => setup(+b.dataset.d));
 }
 function wordRows(list) {
   return list.map(w => `<button class="wl" data-w="${esc(w)}"><div><b>${esc(w)}</b>${db.st[w]?.w ? `<em>${db.st[w].w}회 틀림</em>` : ''}</div><span>${mh(w)}</span></button>`).join('');
 }
 const bindSpeak = () => app.querySelectorAll('.wl').forEach(b => b.onclick = () => speak(b.dataset.w));
-// Day를 풀기 전에 훑어보는 화면
-function dayDetail(d) {
-  const b = db.day[d];
-  shell(`<div class="bar"><button id="bk">← Day</button><span class="mut">${b != null ? '최고 ' + b + '%' : ''}</span></div>
-  <div class="hero"><div class="n" style="font-size:40px">Day ${d}</div><div class="mut">단어를 누르면 발음이 나와요</div>
-  <button class="cta" id="go" style="margin-bottom:16px">스펠링 시작</button></div>${wordRows(WORDS[d].map(x => x[0]))}`, 'days');
-  $('#bk').onclick = days; $('#go').onclick = () => startDay(d); bindSpeak();
+// ---- 시작 설정: 범위 · 어떤 단어 · 문제 수 · 순서 · 출제/풀이 방식 ----
+let U; // 선택한 Day 범위 {from, to}
+function pool(q) {
+  const seen = new Set(), out = [];
+  for (let d = U.from; d <= U.to; d++) for (const [w] of WORDS[d]) {
+    if (seen.has(w)) continue; seen.add(w);
+    const st = db.st[w];
+    if (q.which === 'new' && st) continue;
+    if (q.which === 'wrong' && !(st?.w > 0)) continue;
+    if (q.which === 'review' && !(st?.w > 0 && st.s < WRONG_GRAD)) continue;
+    if (q.skip && st?.s >= 1) continue;
+    out.push(w);
+  }
+  return out;
+}
+const pickN = (q, len) => q.cnt === 'all' ? len : Math.min(len, Math.max(1, q.cnt === 'custom' ? q.n : q.cnt));
+const pad = d => String(d).padStart(2, '0');
+const rangeName = () => U.from === U.to ? `Day ${pad(U.from)}` : `Day ${pad(U.from)}~${pad(U.to)}`;
+function setup(from, to = from) {
+  U = { from, to };
+  shell(`<div class="bar"><button id="bk">← Day</button><span class="mut">익힌 단어 <b>${learnedCount()}</b> / ${TOTAL}</span></div>
+  <div id="sm"></div><div id="su"></div>
+  ${from === to ? `<h2>단어 미리보기 · 누르면 발음</h2>${wordRows(WORDS[from].map(x => x[0]))}` : ''}`, 'days');
+  $('#bk').onclick = days; bindSpeak(); draw();
+}
+function sum() { // 위쪽 요약 + 시작 버튼
+  const q = Q(), p = pool(q), n = pickN(q, p.length);
+  $('#sm').innerHTML = `<div class="sum"><div class="n">${rangeName()}, ${n}문제</div>
+    <div class="mut">${p.length ? `단어 ${p.length}개 중 ${n === p.length ? '전부' : n + '개'}를 ${q.order === 'shuffle' ? '섞어서' : '교재 차례대로'} 냅니다.` : '조건에 맞는 단어가 없어요.'}</div>
+    <button class="cta" id="go" ${p.length ? '' : 'disabled'}>시작</button></div>`;
+  $('#go').onclick = go;
+}
+function draw() {
+  const q = Q();
+  const seg = (k, opts) => `<div class="opt">${opts.map(([v, l]) => `<button data-k="${k}" data-v="${v}" class="${q[k] == v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const chk = (k, l) => `<label class="ck"><input type="checkbox" data-c="${k}" ${q[k] ? 'checked' : ''}><span></span>${l}</label>`;
+  const sel = k => `<select data-s="${k}">${Array.from({ length: 50 }, (_, i) => `<option value="${i + 1}" ${U[k] == i + 1 ? 'selected' : ''}>Day ${pad(i + 1)}</option>`).join('')}</select>`;
+  $('#su').innerHTML = `
+  <div class="srow"><div class="sl">범위</div><div class="rng">${sel('from')} 부터 ${sel('to')} 까지 <a href="#" id="all">전체</a></div></div>
+  <div class="srow"><div class="sl">어떤 단어</div>${seg('which', [['all', '전부'], ['new', '안 푼 단어'], ['wrong', '틀린 단어'], ['review', '복습할 단어']])}</div>
+  <div class="srow"><div class="sl">문제 수</div>${seg('cnt', [['all', '전부'], [10, '10'], [20, '20'], [50, '50'], ['custom', '직접']])}
+    ${q.cnt === 'custom' ? `<div style="margin-top:10px"><input class="num" id="num" type="number" min="1" max="2000" inputmode="numeric" value="${q.n}"> 문제</div>` : ''}</div>
+  <div class="srow"><div class="sl">순서</div>${seg('order', [['shuffle', '섞어서'], ['book', '교재 차례대로']])}</div>
+  <div class="srow"><div class="sl">출제 방식</div>${seg('mode', [['mean', '뜻 보고 쓰기'], ['listen', '듣고 쓰기']])}</div>
+  <div class="srow"><div class="sl">풀이 방식</div><div class="ckg">
+    ${chk('skip', '이미 익힌 단어 제외')}${chk('fix', '틀리면 정답 따라 쓰기')}
+    ${chk('auto', '맞히면 바로 다음 문제')}${chk('say', '답한 뒤 발음 들려주기')}
+    ${chk('hint', '힌트 버튼 보이기')}${chk('blanks', '글자 수 칸 보여 주기')}</div></div>`;
+  const set = (k, v) => { db.set.q[k] = v; save(); draw(); };
+  app.querySelectorAll('#su .opt button').forEach(b => b.onclick = () => set(b.dataset.k, isNaN(b.dataset.v) ? b.dataset.v : +b.dataset.v));
+  app.querySelectorAll('#su [data-c]').forEach(c => c.onchange = () => set(c.dataset.c, c.checked));
+  app.querySelectorAll('#su [data-s]').forEach(c => c.onchange = () => {
+    U[c.dataset.s] = +c.value;
+    if (U.from > U.to) c.dataset.s === 'from' ? U.to = U.from : U.from = U.to;
+    draw();
+  });
+  $('#all').onclick = e => { e.preventDefault(); U = { from: 1, to: 50 }; draw(); };
+  if ($('#num')) $('#num').oninput = e => { db.set.q.n = Math.max(1, +e.target.value || 1); save(); sum(); };
+  sum();
+}
+function go() {
+  const q = Q(), p = pool(q), n = pickN(q, p.length);
+  const list = (q.order === 'shuffle' ? shuffle(p) : p).slice(0, n);
+  // Day 하나를 조건 없이 전부 풀 때만 Day 점수로 기록
+  const day = U.from === U.to && q.which === 'all' && q.cnt === 'all' && !q.skip;
+  start(day ? `Day ${U.from}` : rangeName(), list, day ? 'day' : 'custom', U.from, true);
 }
 
 // ---- 단어 검색 ----
@@ -206,7 +288,6 @@ function settings() {
   const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-k="${key}" data-v="${v}" class="${db.set[key] == v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   shell(`<div class="bar"><button id="bk">← 홈</button><span></span></div>
   <div class="set"><div>하루 목표 문제 수</div>${seg('goal', [[20, '20'], [30, '30'], [50, '50'], [100, '100']])}</div>
-  <div class="set"><div>출제 방식</div>${seg('mode', [['mean', '뜻 보고 쓰기'], ['listen', '듣고 쓰기']])}</div>
   <div class="set"><div>복습 알림 (매일 밤 10시)</div>${localStorage.wmN
     ? '<span class="mut">켜져 있어요 · </span><a href="#" id="nt">다시 설정</a>'
     : '<button class="ghost" id="nt" style="border:1px solid var(--line);border-radius:10px;padding:10px 14px">알림 켜기</button><p class="mut" style="margin:8px 0 0">크롬·사파리에서 열어야 켤 수 있어요</p>'}</div>
@@ -223,48 +304,55 @@ function settings() {
 
 // ---- 연습 세션 ----
 let S;
-function start(title, list, kind, day) {
+function start(title, list, kind, day, ordered) {
   if (!list.length) return home();
-  S = { title, kind, day, items: shuffle(list), i: 0, wrong: [], fixing: false };
+  S = { title, kind, day, o: Q(), items: ordered ? list : shuffle(list), i: 0, wrong: [], fixing: false, wait: false, busy: false };
   ask();
 }
 function ask() {
-  const w = S.items[S.i], listen = db.set.mode === 'listen';
-  S.fixing = false;
+  const w = S.items[S.i], o = S.o, listen = o.mode === 'listen';
+  S.fixing = S.wait = S.busy = false;
   app.innerHTML = `<div class="bar"><button id="bk">← 그만하기</button><span class="mut">${esc(S.title)} · ${S.i + 1}/${S.items.length}</span></div>
   <div class="prog"><i style="width:${S.i / S.items.length * 100}%"></i></div>
   <div class="q">${listen ? '<button id="sp" class="ghost" style="border:1px solid var(--line);border-radius:14px;padding:14px 22px;font-size:18px">▶ 단어 듣기</button>' : mh(w)}</div>
-  <div class="blank" id="bl">${'_ '.repeat(w.length).trim()}</div>
+  <div class="blank" id="bl">${o.blanks ? '_ '.repeat(w.length).trim() : ''}</div>
   ${listen ? '' : '<button class="lnk" id="sp2">▶ 발음 듣기</button>'}
   <input class="in" id="in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
   <div class="ans" id="an"></div>
-  <div class="two"><button class="ghost" id="hint">힌트</button><button class="cta" id="ok">확인</button></div>`;
+  <div class="two">${o.hint ? '<button class="ghost" id="hint">힌트</button>' : ''}<button class="cta" id="ok">확인</button></div>`;
   $('#bk').onclick = home;
   if ($('#sp2')) $('#sp2').onclick = () => { speak(w); $('#in').focus(); };
   if ($('#sp')) { $('#sp').onclick = () => speak(w); setTimeout(() => speak(w), 250); }
-  $('#hint').onclick = () => { $('#bl').textContent = w[0] + ' ' + '_ '.repeat(w.length - 1).trim(); $('#in').focus(); };
+  if ($('#hint')) $('#hint').onclick = () => { $('#bl').textContent = w[0] + ' ' + '_ '.repeat(w.length - 1).trim(); $('#in').focus(); };
   $('#ok').onclick = check;
   $('#in').onkeydown = e => e.key === 'Enter' && check();
   $('#in').focus();
 }
+function hold() { // '맞히면 바로 다음 문제'를 끈 경우: 다음 버튼을 누를 때까지 기다림
+  S.wait = true; $('#ok').textContent = '다음'; if ($('#hint')) $('#hint').disabled = true;
+}
 function check() {
-  const w = S.items[S.i], inp = $('#in'), v = inp.value.trim().toLowerCase();
-  if (!v) return;
-  const st = db.st[w] ??= { w: 0, s: 0 };
+  const w = S.items[S.i], inp = $('#in'), o = S.o, listen = o.mode === 'listen', v = inp.value.trim().toLowerCase();
+  if (S.busy) return;
+  if (S.wait) return next();
   if (S.fixing) { // 오답 후 정답을 직접 쳐서 익히기
     if (v !== w) { inp.value = ''; return; }
     return next();
   }
+  if (!v) return;
+  const st = db.st[w] ??= { w: 0, s: 0 };
   const k = ymd(new Date()); db.cnt[k] = (db.cnt[k] || 0) + 1;
   if (v === w) {
-    st.s++; save(); inp.className = 'in ok'; inp.disabled = true; speak(w);
-    if (db.set.mode === 'listen') { $('#an').className = 'ans good'; $('#an').innerHTML = `<div class="sm">${mh(w)}</div>`; }
-    setTimeout(next, db.set.mode === 'listen' ? 1100 : 600);
+    st.s++; save(); inp.className = 'in ok'; inp.readOnly = true; if (o.say) speak(w);
+    if (listen) { $('#an').className = 'ans good'; $('#an').innerHTML = `<div class="sm">${mh(w)}</div>`; }
+    if (o.auto) { S.busy = true; setTimeout(next, listen ? 1100 : 600); } else hold();
   } else {
     st.w++; st.s = 0; const t = today().w; t[w] = (t[w] || 0) + 1; save(); S.wrong.push(w);
-    inp.className = 'in bad'; inp.value = ''; S.fixing = true;
-    $('#an').innerHTML = `<b>${esc(w)}</b><div class="sm">${mh(w)}</div>`; $('#hint').disabled = true;
-    inp.placeholder = '정답을 따라 쓰세요'; inp.focus(); speak(w);
+    inp.className = 'in bad'; $('#an').innerHTML = `<b>${esc(w)}</b><div class="sm">${mh(w)}</div>`;
+    if ($('#hint')) $('#hint').disabled = true;
+    if (o.say) speak(w);
+    if (o.fix) { inp.value = ''; S.fixing = true; inp.placeholder = '정답을 따라 쓰세요'; inp.focus(); }
+    else { inp.readOnly = true; hold(); }
   }
 }
 function next() {
@@ -279,9 +367,9 @@ function result(pct) {
   <div class="res">${pct}%</div><p class="mut">${S.items.length - S.wrong.length} / ${S.items.length} 정답</p>
   ${wrong.length ? '<h2>틀린 단어</h2>' + wordRows(wrong) : ''}
   <div class="stack">
-  ${S.kind === 'day' && fl.length ? `<button class="cta" id="r1">오늘의 마무리 복습 (${fl.length}개)</button>` : ''}
+  ${(S.kind === 'day' || S.kind === 'custom') && fl.length ? `<button class="cta" id="r1">오늘의 마무리 복습 (${fl.length}개)</button>` : ''}
   ${wrong.length ? `<button class="ghost" id="r2">방금 틀린 ${wrong.length}개 다시</button>` : ''}
-  <button class="${S.kind === 'day' && fl.length ? 'ghost' : 'cta'}" id="r3">홈으로</button></div>`;
+  <button class="${(S.kind === 'day' || S.kind === 'custom') && fl.length ? 'ghost' : 'cta'}" id="r3">홈으로</button></div>`;
   bindSpeak();
   if ($('#r1')) $('#r1').onclick = () => start('오늘의 마무리', fl, 'final');
   if ($('#r2')) $('#r2').onclick = () => start('다시 풀기', wrong, 'wrong');
