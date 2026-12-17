@@ -1,6 +1,7 @@
 // 'sub' 라벨이 붙은 저장소 주인의 이슈 = 기기별 푸시 구독. 발송 후 만료된 구독은 이슈를 닫음.
-import webpush from 'web-push';
+import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
+const webpush = createRequire(import.meta.url)('web-push');
 const gh = (...a) => execFileSync('gh', a, { encoding: 'utf8' });
 const owner = process.env.GITHUB_REPOSITORY_OWNER;
 webpush.setVapidDetails(`https://${owner}.github.io/`, process.env.VAPID_PUBLIC, process.env.VAPID_PRIVATE);
