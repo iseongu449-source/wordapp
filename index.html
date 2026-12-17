@@ -21,6 +21,12 @@ a{color:var(--mut)}
 .bar b{font-size:15px;letter-spacing:-.2px}.bar button{color:var(--mut);font-size:14px}
 h2{font-size:13px;font-weight:600;color:var(--mut);margin:28px 0 8px}
 .mut{color:var(--mut);font-size:13px}
+/* 뜻 · 품사 */
+.mg{line-height:1.4}.pos{font-style:normal;font-weight:700;font-size:.72em;color:var(--acc);margin-right:5px}
+.q .mg{font-size:24px;margin-bottom:2px}.q .pos{font-size:15px;margin-right:8px}
+.wl span .mg{font-size:14px}
+.sm{font-size:15px;color:var(--mut);margin-top:6px}.sm .mg{font-weight:400}
+.lnk{color:var(--mut);font-size:14px;padding:6px 0;margin-top:4px}
 /* 홈 */
 .hero{padding:4px 0 8px}
 .hero .k{font-size:13px;color:var(--mut)}
@@ -54,11 +60,11 @@ h2{font-size:13px;font-weight:600;color:var(--mut);margin:28px 0 8px}
 .set{padding:16px 0;border-bottom:1px solid var(--line)}.set>div:first-child{margin-bottom:10px;font-size:14px}
 /* 연습 */
 .prog{height:3px;background:var(--line);margin-bottom:28px}.prog i{display:block;height:100%;background:var(--ink)}
-.q{font-size:30px;font-weight:800;letter-spacing:-.8px;line-height:1.3;margin:36px 0 10px;word-break:keep-all;min-height:80px}
+.q{font-weight:800;letter-spacing:-.6px;margin:32px 0 10px;word-break:keep-all;min-height:80px}
 .blank{font-family:ui-monospace,Consolas,monospace;letter-spacing:5px;color:var(--mut);min-height:26px}
 input.in{width:100%;border:0;border-bottom:2px solid var(--ink);background:none;font-size:28px;padding:12px 0;margin:16px 0 8px;outline:0;border-radius:0}
 input.in.ok{border-color:var(--acc);color:var(--acc)}input.in.bad{border-color:var(--bad)}
-.ans{min-height:56px;color:var(--bad)}.ans b{font-size:24px;display:block}.ans small{color:var(--mut);font-size:14px}
+.ans{min-height:56px;color:var(--bad)}.ans b{font-size:24px;display:block}
 .ans.good{color:var(--acc)}
 .two{display:flex;gap:10px}.two .ghost{flex:1;border:1px solid var(--line);border-radius:14px;padding:15px}.two .cta{flex:2;margin:0}
 .res{font-size:64px;font-weight:800;letter-spacing:-2px;margin:8px 0 0}
@@ -80,7 +86,7 @@ const db = JSON.parse(localStorage.getItem('wm') || '{}');
 db.st ??= {}; db.day ??= {}; db.cnt ??= {}; db.set ??= { goal: 30, mode: 'mean' };
 for (const d of db.log || []) db.cnt[d] ??= 1; delete db.log; // 이전 버전 기록 이전
 const save = () => localStorage.setItem('wm', JSON.stringify(db));
-const MEAN = {}, DAY = {};
+const MEAN = {}, DAY = {}; // MEAN[단어] = [[품사, 뜻], ...]
 for (const d in WORDS) for (const [w, m] of WORDS[d]) { MEAN[w] ??= m; DAY[w] ??= +d; }
 const WRONG_GRAD = 2, FREQ_MIN = 2, FREQ_GRAD = 3, FREQ_MAX = 15;
 // 오답: 틀린 적 있고 연속 2번 맞히기 전. 자주 틀림: 2번 이상 틀렸고 연속 3번 맞히기 전
@@ -112,6 +118,8 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const speak = w => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(w); u.lang = 'en-US'; speechSynthesis.speak(u); } catch {} };
 const app = $('#app');
+// 품사(n. v. adj. ...)별로 줄을 나눠 보여줌
+const mh = w => MEAN[w].map(([p, t]) => `<div class="mg"><i class="pos">${p}.</i>${esc(t)}</div>`).join('');
 function toast(m) {
   document.querySelector('.toast')?.remove();
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.append(t); setTimeout(() => t.remove(), 4000);
@@ -167,7 +175,7 @@ function days() {
   app.querySelectorAll('.dc').forEach(b => b.onclick = () => dayDetail(+b.dataset.d));
 }
 function wordRows(list) {
-  return list.map(w => `<button class="wl" data-w="${esc(w)}"><div><b>${esc(w)}</b>${db.st[w]?.w ? `<em>${db.st[w].w}회 틀림</em>` : ''}</div><span>${esc(MEAN[w])}</span></button>`).join('');
+  return list.map(w => `<button class="wl" data-w="${esc(w)}"><div><b>${esc(w)}</b>${db.st[w]?.w ? `<em>${db.st[w].w}회 틀림</em>` : ''}</div><span>${mh(w)}</span></button>`).join('');
 }
 const bindSpeak = () => app.querySelectorAll('.wl').forEach(b => b.onclick = () => speak(b.dataset.w));
 // Day를 풀기 전에 훑어보는 화면
@@ -181,11 +189,11 @@ function dayDetail(d) {
 
 // ---- 단어 검색 ----
 function words() {
-  shell(`<div class="bar"><b>단어</b><span class="mut">전체 ${Object.keys(MEAN).length}개</span></div>
+  shell(`<div class="bar"><b>단어</b><span class="mut">전체 ${Object.keys(MEAN).length}개 · 누르면 발음</span></div>
   <input class="search" id="q" placeholder="영어 또는 뜻으로 검색" autocomplete="off" autocapitalize="off" spellcheck="false"><div id="res"></div>`, 'words');
   const run = () => {
     const q = $('#q').value.trim().toLowerCase();
-    const list = q ? Object.keys(MEAN).filter(w => w.includes(q) || MEAN[w].includes(q)).slice(0, 60)
+    const list = q ? Object.keys(MEAN).filter(w => w.includes(q) || MEAN[w].some(g => g[1].includes(q))).slice(0, 60)
       : Object.keys(db.st).filter(w => db.st[w].w > 0).sort((a, b) => db.st[b].w - db.st[a].w).slice(0, 60);
     $('#res').innerHTML = (q ? '' : '<h2>많이 틀린 단어</h2>') + (list.length ? wordRows(list) : '<p class="mut">' + (q ? '결과가 없어요' : '아직 틀린 단어가 없어요') + '</p>');
     bindSpeak();
@@ -225,12 +233,14 @@ function ask() {
   S.fixing = false;
   app.innerHTML = `<div class="bar"><button id="bk">← 그만하기</button><span class="mut">${esc(S.title)} · ${S.i + 1}/${S.items.length}</span></div>
   <div class="prog"><i style="width:${S.i / S.items.length * 100}%"></i></div>
-  <div class="q">${listen ? '<button id="sp" class="ghost" style="border:1px solid var(--line);border-radius:14px;padding:14px 22px;font-size:18px">▶ 단어 듣기</button>' : esc(MEAN[w])}</div>
+  <div class="q">${listen ? '<button id="sp" class="ghost" style="border:1px solid var(--line);border-radius:14px;padding:14px 22px;font-size:18px">▶ 단어 듣기</button>' : mh(w)}</div>
   <div class="blank" id="bl">${'_ '.repeat(w.length).trim()}</div>
+  ${listen ? '' : '<button class="lnk" id="sp2">▶ 발음 듣기</button>'}
   <input class="in" id="in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
   <div class="ans" id="an"></div>
   <div class="two"><button class="ghost" id="hint">힌트</button><button class="cta" id="ok">확인</button></div>`;
   $('#bk').onclick = home;
+  if ($('#sp2')) $('#sp2').onclick = () => { speak(w); $('#in').focus(); };
   if ($('#sp')) { $('#sp').onclick = () => speak(w); setTimeout(() => speak(w), 250); }
   $('#hint').onclick = () => { $('#bl').textContent = w[0] + ' ' + '_ '.repeat(w.length - 1).trim(); $('#in').focus(); };
   $('#ok').onclick = check;
@@ -248,12 +258,12 @@ function check() {
   const k = ymd(new Date()); db.cnt[k] = (db.cnt[k] || 0) + 1;
   if (v === w) {
     st.s++; save(); inp.className = 'in ok'; inp.disabled = true; speak(w);
-    if (db.set.mode === 'listen') { $('#an').className = 'ans good'; $('#an').innerHTML = `<small>${esc(MEAN[w])}</small>`; }
+    if (db.set.mode === 'listen') { $('#an').className = 'ans good'; $('#an').innerHTML = `<div class="sm">${mh(w)}</div>`; }
     setTimeout(next, db.set.mode === 'listen' ? 1100 : 600);
   } else {
     st.w++; st.s = 0; const t = today().w; t[w] = (t[w] || 0) + 1; save(); S.wrong.push(w);
     inp.className = 'in bad'; inp.value = ''; S.fixing = true;
-    $('#an').innerHTML = `<b>${esc(w)}</b><small>${esc(MEAN[w])}</small>`; $('#hint').disabled = true;
+    $('#an').innerHTML = `<b>${esc(w)}</b><div class="sm">${mh(w)}</div>`; $('#hint').disabled = true;
     inp.placeholder = '정답을 따라 쓰세요'; inp.focus(); speak(w);
   }
 }
