@@ -1,0 +1,20 @@
+name: remind
+on:
+  schedule:
+    - cron: '45 12 * * *'   # 21:45 KST. GitHub 스케줄은 보통 10~20분 늦어서 밤 10시 전후에 도착함
+  workflow_dispatch:
+permissions:
+  issues: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save web-push
+      - run: node .github/send.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VAPID_PUBLIC: ${{ vars.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
