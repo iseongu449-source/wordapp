@@ -35,6 +35,10 @@ input.ok{border-color:#22c55e;background:#f0fdf4}input.bad{border-color:#ef4444;
 .big{font-size:44px;font-weight:800;text-align:center;margin:8px 0}
 .li{padding:8px 0;border-top:1px solid #eef;display:flex;justify-content:space-between;gap:12px}.li span{color:#6b6f9a;text-align:right}
 .mut{color:#8a8fb8;font-size:13px;text-align:center}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center}
+.stats b{display:block;font-size:20px}.stats span{font-size:11px;color:#6b6f9a}
+.go{width:100%;padding:18px;font-size:18px;margin-bottom:12px}.go small{display:block;font-weight:400;opacity:.8;margin-top:2px}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));max-width:528px;margin:auto;background:#1f2340;color:#fff;padding:14px 16px;border-radius:12px;z-index:9}
 </style>
 </head>
 <body>
@@ -53,7 +57,7 @@ const wrongList = () => Object.keys(db.st).filter(w => db.st[w].w > 0 && db.st[w
 const freqList = () => Object.keys(db.st).filter(w => db.st[w].w >= FREQ_MIN && db.st[w].s < FREQ_GRAD)
   .sort((a, b) => db.st[b].w - db.st[a].w);
 // 오늘 틀린 횟수: db.t = {d: 날짜, w: {단어: 횟수}}
-const today = () => { const d = new Date().toLocaleDateString('sv'); if (db.t?.d !== d) db.t = { d, w: {} }; return db.t; };
+const today = () => { const d = new Date().toLocaleDateString('sv'); if (db.t?.d !== d) db.t = { d, w: {}, n: 0 }; return db.t; };
 // 하루 마무리: 오늘 많이 틀린 단어 + 예전부터 자주 틀린 단어를 절반씩(부족하면 한쪽으로 채움) 최대 15개
 function finaleList() {
   const t = today().w;
@@ -70,27 +74,63 @@ const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { cons
 const speak = w => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(w); u.lang = 'en-US'; speechSynthesis.speak(u); } catch {} };
 const app = $('#app');
 
-// ---- 홈 ----
+// ---- 홈(대시보드) ----
+const streak = () => {
+  let n = 0; const d = new Date(), f = () => d.toLocaleDateString('sv');
+  if (!db.log?.includes(f())) d.setDate(d.getDate() - 1);
+  while (db.log?.includes(f())) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+};
+// 이어서 학습할 Day: 아직 안 푼 첫 Day → 없으면 100% 아닌 첫 Day → 없으면 1
+const nextDay = () => { for (let d = 1; d <= 50; d++) if (db.day[d] == null) return d; for (let d = 1; d <= 50; d++) if (db.day[d] < 100) return d; return 1; };
+function toast(m) {
+  document.querySelector('.toast')?.remove();
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.append(t); setTimeout(() => t.remove(), 4000);
+}
+const startDay = d => start(`Day ${d}`, WORDS[d].map(x => x[0]), 'day', d);
 function home() {
-  const wl = wrongList().length, fl = finaleList().length;
-  let days = '';
-  for (let d = 1; d <= 50; d++) {
-    const b = db.day[d];
-    days += `<button class="day" data-d="${d}">${d}<small>${b != null ? b + '%' : '-'}</small><i style="width:${b || 0}%"></i></button>`;
-  }
+  const wl = wrongList().length, fl = finaleList().length, t = today(), nd = nextDay();
+  const done = Object.values(db.day).filter(v => v >= 100).length;
   app.innerHTML = `<h1>📘 워드마스터 스펠링</h1>
-  <div class="card row">
+  <div class="card stats">
+    <div><b>🔥 ${streak()}일</b><span>연속 학습</span></div>
+    <div><b>${t.n || 0}</b><span>오늘 푼 문제</span></div>
+    <div><b>${Object.keys(t.w).length}</b><span>오늘 틀린 단어</span></div>
+    <div><b>${done}/50</b><span>만점 Day</span></div>
+  </div>
+  <button class="p go" id="go">▶ 이어서 학습 · Day ${nd}<small>${db.day[nd] != null ? '최고 ' + db.day[nd] + '%' : '아직 안 푼 Day'}</small></button>
+  <div class="row" style="margin-bottom:12px">
     <button class="w" id="bw" ${wl ? '' : 'disabled'}>오답 학습 (${wl})</button>
     <button class="p" id="bf" ${fl ? '' : 'disabled'}>오늘의 마무리 (${fl})</button>
   </div>
-  <div class="card"><div class="grid">${days}</div></div>
-  <p class="mut">Day를 눌러 40단어 스펠링 연습 · 하루 끝엔 '오늘의 마무리'로 오늘·예전에 많이 틀린 단어를 복습해요</p>
-  <p class="mut"><a href="#" id="nt">${localStorage.wmN ? '🔔 알림 다시 설정' : '🔔 밤 10시 복습 알림 켜기'}</a> · <a href="#" id="rs">기록 초기화</a></p>`;
+  <button id="dl" style="width:100%;margin-bottom:12px">📅 Day 선택 (1~50)</button>
+  <div class="card">${localStorage.wmN
+    ? '🔔 매일 밤 10시 복습 알림이 켜져 있어요 · <a href="#" id="nt">다시 설정</a>'
+    : '<button id="nt" style="width:100%">🔔 밤 10시 복습 알림 켜기</button><p class="mut" style="margin:8px 0 0">크롬·사파리에서 열어야 켤 수 있어요</p>'}</div>
+  <p class="mut">하루 끝엔 '오늘의 마무리'로 오늘·예전에 많이 틀린 단어를 복습해요</p>
+  <p class="mut"><a href="#" id="rs">기록 초기화</a></p>`;
   $('#nt').onclick = e => { e.preventDefault(); enablePush(); };
-  app.querySelectorAll('.day').forEach(b => b.onclick = () => { const d = +b.dataset.d; start(`Day ${d}`, WORDS[d].map(x => x[0]), 'day', d); });
+  $('#go').onclick = () => startDay(nd);
+  $('#dl').onclick = days;
   $('#bw').onclick = () => start('오답 학습', wrongList(), 'wrong');
   $('#bf').onclick = () => start('오늘의 마무리', finaleList(), 'final');
-  $('#rs').onclick = e => { e.preventDefault(); if (confirm('모든 학습 기록을 지울까요?')) { db.st = {}; db.day = {}; save(); home(); } };
+  $('#rs').onclick = e => { // 두 번 눌러야 삭제 (내장 브라우저는 confirm 창을 막음)
+    e.preventDefault();
+    if (e.target.dataset.sure) { db.st = {}; db.day = {}; db.t = undefined; db.log = []; save(); return home(); }
+    e.target.dataset.sure = 1; e.target.textContent = '정말 지울까요? 한 번 더 누르면 삭제';
+  };
+}
+
+// ---- Day 선택 ----
+function days() {
+  let g = '';
+  for (let d = 1; d <= 50; d++) {
+    const b = db.day[d];
+    g += `<button class="day" data-d="${d}">${d}<small>${b != null ? b + '%' : '-'}</small><i style="width:${b || 0}%"></i></button>`;
+  }
+  app.innerHTML = `<div class="top"><button id="bk">←</button><span>Day 선택</span><span></span></div><div class="card"><div class="grid">${g}</div></div>`;
+  $('#bk').onclick = home;
+  app.querySelectorAll('.day').forEach(b => b.onclick = () => startDay(+b.dataset.d));
 }
 
 // ---- 연습 세션 ----
@@ -110,7 +150,7 @@ function ask() {
   <input id="in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
   <div class="ans" id="an"></div>
   <div class="row"><button id="hint">힌트</button><button class="p" id="ok">확인</button></div></div>`;
-  $('#bk').onclick = () => confirm('연습을 그만둘까요?') && home();
+  $('#bk').onclick = home;
   $('#sp').onclick = () => speak(w);
   $('#hint').onclick = () => { $('#bl').textContent = w[0] + ' ' + '_ '.repeat(w.length - 1).trim(); $('#in').focus(); };
   $('#ok').onclick = check;
@@ -125,6 +165,7 @@ function check() {
     if (v !== w) { inp.value = ''; return; }
     return next();
   }
+  const t0 = today(); t0.n = (t0.n || 0) + 1; db.log ??= []; if (!db.log.includes(t0.d)) db.log.push(t0.d);
   if (v === w) {
     st.s++; save(); inp.className = 'ok'; inp.disabled = true; speak(w);
     setTimeout(next, 600);
@@ -160,8 +201,8 @@ const REPO = 'iseongu449-source/wordapp';
 const PUB = 'BMcpLOpjIyQMdoBSOP9nyXmIDSvbPHQ-ES0LR3gqGHTxNeUEHLuIJY2yzQaPoXyhv6zgox_L7Hm5XMsy447YCtg';
 const b64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(s.length + (4 - s.length % 4) % 4, '=')), c => c.charCodeAt(0));
 async function enablePush() {
-  if (!('PushManager' in window)) return alert('이 브라우저는 알림을 지원하지 않아요. 아이폰은 사파리에서 "홈 화면에 추가"한 앱에서만 돼요.');
-  if (await Notification.requestPermission() !== 'granted') return alert('알림 권한을 허용해야 해요.');
+  if (!('PushManager' in window)) return toast('이 브라우저는 알림을 지원하지 않아요. 아이폰은 사파리에서 "홈 화면에 추가"한 앱에서만 돼요.');
+  if (await Notification.requestPermission() !== 'granted') return toast('알림 권한이 허용되지 않았어요. 앱 내장 브라우저에서는 안 되니 크롬·사파리에서 열어 주세요.');
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(PUB) });
   localStorage.setItem('wmN', '1');
@@ -175,7 +216,7 @@ async function enablePush() {
 function review() {
   history.replaceState(null, '', location.pathname);
   if (finaleList().length) start('오늘의 마무리', finaleList(), 'final');
-  else { alert('오늘은 복습할 단어가 없어요 🎉'); home(); }
+  else { home(); toast('오늘은 복습할 단어가 없어요 🎉'); }
 }
 
 if ('serviceWorker' in navigator) {
