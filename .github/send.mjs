@@ -9,7 +9,8 @@ const issues = JSON.parse(gh('issue', 'list', '--label', 'sub', '--author', owne
 console.log(`${issues.length} subscription(s)`);
 for (const { number, body } of issues) {
   try {
-    await webpush.sendNotification(JSON.parse(body), 'review');
+    const r = await webpush.sendNotification(JSON.parse(body), 'review', { urgency: 'high', TTL: 3600 });
+    console.log('push service status', r.statusCode);
     console.log('sent', number);
   } catch (e) {
     console.log('fail', number, e.statusCode, e.message);
