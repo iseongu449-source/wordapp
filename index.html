@@ -110,6 +110,37 @@ for (const d in WORDS) for (const [w, m] of WORDS[d]) { MEAN[w] ??= m; DAY[w] ??
 const TOTAL = Object.values(WORDS).reduce((n, v) => n + v.length, 0);
 const learned = w => db.st[w]?.s >= 1; // 익힌 단어 = 마지막 답이 정답(연속 정답 1 이상)
 const learnedCount = () => Object.values(WORDS).reduce((n, v) => n + v.filter(([w]) => learned(w)).length, 0);
+// ---- 간격 반복: st.due = 다음 복습일, st.lv = 단계. 맞히면 1·3·7·14일 뒤에 다시, 틀리면 처음부터 ----
+const GAPS = [1, 3, 7, 14];
+const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+function schedule(st, ok) {
+  if (!ok) { st.lv = 0; st.due = addDays(1); return; }
+  if (st.due && st.due > ymd(new Date())) return; // 복습일 전에 맞힌 건 단계를 올리지 않음
+  const lv = st.lv || 0;
+  st.lv = lv + 1;
+  if (lv < GAPS.length) st.due = addDays(GAPS[lv]); else delete st.due; // 14일 복습까지 통과하면 끝
+}
+const dueList = () => { const t = ymd(new Date()); return Object.keys(db.st).filter(w => db.st[w].due <= t).sort((a, b) => db.st[a].due.localeCompare(db.st[b].due)); };
+const DUE_MAX = 50;
+for (const v of Object.values(db.st)) if (v.s >= 1 && v.lv == null) { v.lv = 1; v.due = addDays(1); } // 간격 반복 전에 익힌 단어는 내일부터
+// 백업 파일은 믿지 않고 아는 값만 골라 담음
+function clean(data) {
+  if (!data || typeof data.st !== 'object' || !data.st) throw new Error('not a backup');
+  const num = v => Number.isFinite(v) && v >= 0 ? v : 0, date = v => /^\d{4}-\d\d-\d\d$/.test(v);
+  const out = { st: {}, day: {}, cnt: {}, set: { goal: num(data.set?.goal) || 30, q: {} } };
+  for (const [w, v] of Object.entries(data.st)) {
+    if (!Object.hasOwn(MEAN, w) || !v) continue;
+    out.st[w] = { w: num(v.w), s: num(v.s), ...(v.lv != null && { lv: num(v.lv) }), ...(date(v.due) && { due: v.due }) };
+  }
+  for (const [d, v] of Object.entries(data.day || {})) if (WORDS[d]) out.day[d] = Math.min(100, num(v));
+  for (const [d, v] of Object.entries(data.cnt || {})) if (date(d)) out.cnt[d] = num(v);
+  if (date(data.t?.d)) out.t = { d: data.t.d, w: Object.fromEntries(Object.entries(data.t.w || {}).filter(([w]) => out.st[w]).map(([w, n]) => [w, num(n)])) };
+  const q = data.set?.q || {}, pick = { which: ['all', 'new', 'wrong', 'review'], cnt: ['all', 10, 20, 50, 'custom'], order: ['shuffle', 'book'], mode: ['mean', 'listen'] };
+  for (const [k, list] of Object.entries(pick)) if (list.includes(q[k])) out.set.q[k] = q[k];
+  for (const k of ['skip', 'fix', 'auto', 'say', 'hint', 'blanks']) if (typeof q[k] === 'boolean') out.set.q[k] = q[k];
+  if (num(q.n) >= 1) out.set.q.n = Math.floor(q.n);
+  return out;
+}
 const WRONG_GRAD = 2, FREQ_MIN = 2, FREQ_GRAD = 3, FREQ_MAX = 15;
 // 오답: 틀린 적 있고 연속 2번 맞히기 전. 자주 틀림: 2번 이상 틀렸고 연속 3번 맞히기 전
 const wrongList = () => Object.keys(db.st).filter(w => db.st[w].w > 0 && db.st[w].s < WRONG_GRAD);
@@ -156,7 +187,7 @@ function shell(html, tab) {
 
 // ---- 홈 ----
 function home() {
-  const wl = wrongList().length, fl = finaleList().length, nd = nextDay();
+  const dl = dueList().length, wl = wrongList().length, fl = finaleList().length, nd = nextDay();
   const n = db.cnt[ymd(new Date())] || 0, goal = db.set.goal, sk = streak(), L = learnedCount();
   // 최근 5주 학습 기록 (일요일 시작)
   const now = new Date(), start0 = new Date(now); start0.setDate(now.getDate() - now.getDay() - 28);
@@ -177,12 +208,14 @@ function home() {
   <h2>복습</h2>
   <div class="rows">
     <button class="rw" id="bf" ${fl ? '' : 'disabled'}><div>오늘의 마무리<small>오늘 + 예전에 많이 틀린 단어</small></div><span><b>${fl}</b>›</span></button>
+    <button class="rw" id="bs" ${dl ? '' : 'disabled'}><div>간격 복습<small>맞힌 단어를 1·3·7·14일 뒤에 다시</small></div><span><b>${dl}</b>›</span></button>
     <button class="rw" id="bw" ${wl ? '' : 'disabled'}><div>오답 노트<small>연속 2번 맞히면 졸업</small></div><span><b>${wl}</b>›</span></button>
   </div>
   <h2>최근 5주</h2><div class="heat">${heat}</div>`, 'home');
   $('#st').onclick = settings;
   $('#go').onclick = () => setup(nd);
   $('#bf').onclick = () => start('오늘의 마무리', finaleList(), 'final');
+  $('#bs').onclick = () => start('간격 복습', dueList().slice(0, DUE_MAX), 'srs');
   $('#bw').onclick = () => start('오답 노트', wrongList(), 'wrong');
 }
 
@@ -291,7 +324,23 @@ function settings() {
   <div class="set"><div>복습 알림 (매일 밤 10시)</div>${localStorage.wmN
     ? '<span class="mut">켜져 있어요 · </span><a href="#" id="nt">다시 설정</a>'
     : '<button class="ghost" id="nt" style="border:1px solid var(--line);border-radius:10px;padding:10px 14px">알림 켜기</button><p class="mut" style="margin:8px 0 0">크롬·사파리에서 열어야 켤 수 있어요</p>'}</div>
+  <div class="set"><div>기록 백업</div><a href="#" id="ex">파일로 내보내기</a></div>
+  <div class="set"><div>기록 복원</div><input type="file" id="im" accept=".json,application/json" aria-label="백업 파일 불러오기"><div id="imok"></div></div>
   <div class="set"><div>학습 기록</div><a href="#" id="rs">기록 초기화</a></div>`, 'home');
+  $('#ex').onclick = e => {
+    e.preventDefault();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(db)], { type: 'application/json' }));
+    a.download = `wordapp-backup-${ymd(new Date())}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
+  $('#im').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    let data;
+    try { data = clean(JSON.parse(await f.text())); } catch { $('#imok').textContent = ''; return toast('백업 파일이 아니에요.'); }
+    $('#imok').innerHTML = `<p class="mut">단어 기록 ${Object.keys(data.st).length}개. 지금 기록은 지워지고 이 파일로 바뀌어요.</p><a href="#" id="ap">덮어쓰기</a>`;
+    $('#ap').onclick = ev => { ev.preventDefault(); localStorage.setItem('wm', JSON.stringify(data)); location.reload(); };
+  };
   $('#bk').onclick = home;
   app.querySelectorAll('.seg button').forEach(b => b.onclick = () => { db.set[b.dataset.k] = isNaN(b.dataset.v) ? b.dataset.v : +b.dataset.v; save(); settings(); });
   $('#nt').onclick = e => { e.preventDefault(); enablePush(); };
@@ -343,11 +392,11 @@ function check() {
   const st = db.st[w] ??= { w: 0, s: 0 };
   const k = ymd(new Date()); db.cnt[k] = (db.cnt[k] || 0) + 1;
   if (v === w) {
-    st.s++; save(); inp.className = 'in ok'; inp.readOnly = true; if (o.say) speak(w);
+    st.s++; schedule(st, true); save(); inp.className = 'in ok'; inp.readOnly = true; if (o.say) speak(w);
     if (listen) { $('#an').className = 'ans good'; $('#an').innerHTML = `<div class="sm">${mh(w)}</div>`; }
     if (o.auto) { S.busy = true; setTimeout(next, listen ? 1100 : 600); } else hold();
   } else {
-    st.w++; st.s = 0; const t = today().w; t[w] = (t[w] || 0) + 1; save(); S.wrong.push(w);
+    st.w++; st.s = 0; schedule(st, false); const t = today().w; t[w] = (t[w] || 0) + 1; save(); S.wrong.push(w);
     inp.className = 'in bad'; $('#an').innerHTML = `<b>${esc(w)}</b><div class="sm">${mh(w)}</div>`;
     if ($('#hint')) $('#hint').disabled = true;
     if (o.say) speak(w);
